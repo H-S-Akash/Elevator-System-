@@ -1,0 +1,1423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elevator Control System - 3D FSM Simulation</title>
+<style>
+  :root {
+    --bg: #f3f5f9;
+    --overlay: rgba(243, 245, 249, 0.66);
+    --card: rgba(255, 255, 255, 0.78);
+    --panel-bg: rgba(248, 250, 252, 0.68);
+    --card-border: rgba(15, 23, 42, 0.14);
+    --ink: #111827;
+    --muted: #374151;
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.16);
+    --req-color: #2563eb;
+    --tick-color: #ea580c;
+    --scene-bg: rgba(255, 255, 255, 0.14);
+    --btn-bg: rgba(255, 255, 255, 0.86);
+    --btn-hover: rgba(239, 246, 255, 0.96);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f172a;
+      --overlay: rgba(15, 23, 42, 0.72);
+      --card: rgba(15, 23, 42, 0.76);
+      --panel-bg: rgba(15, 23, 42, 0.68);
+      --card-border: rgba(148, 163, 184, 0.24);
+      --ink: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.22);
+      --req-color: #60a5fa;
+      --tick-color: #fb923c;
+      --scene-bg: rgba(15, 23, 42, 0.24);
+      --btn-bg: rgba(30, 41, 59, 0.86);
+      --btn-hover: rgba(39, 53, 73, 0.96);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f172a;
+    --overlay: rgba(15, 23, 42, 0.72);
+    --card: rgba(15, 23, 42, 0.76);
+    --panel-bg: rgba(15, 23, 42, 0.68);
+    --card-border: rgba(148, 163, 184, 0.24);
+    --ink: #f8fafc;
+    --muted: #cbd5e1;
+    --accent: #60a5fa;
+    --accent-soft: rgba(96, 165, 250, 0.22);
+    --req-color: #60a5fa;
+    --tick-color: #fb923c;
+    --scene-bg: rgba(15, 23, 42, 0.24);
+    --btn-bg: rgba(30, 41, 59, 0.86);
+    --btn-hover: rgba(39, 53, 73, 0.96);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    position: relative;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg) url("elevater.jpeg") center / cover no-repeat fixed;
+    color: var(--ink);
+    padding: 10px 16px;
+    transition: color 0.2s;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: var(--overlay);
+    z-index: -1;
+    pointer-events: none;
+    transition: background 0.2s;
+  }
+  @media (max-width: 768px) {
+    body { background-attachment: scroll; padding: 10px; }
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  h1 { margin: 0; font-size: 19px; line-height: 1.2; }
+  p.sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+
+  .theme-btn {
+    padding: 6px 11px;
+    border: 1px solid var(--card-border);
+    background: var(--card);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: var(--ink);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .theme-btn:hover { border-color: var(--accent); }
+
+  .main-frame {
+    background: var(--card);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    padding: 12px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: calc(100vh - 68px);
+    min-height: 580px;
+  }
+  @media (max-width: 900px) {
+    .main-frame { height: auto; min-height: 0; }
+  }
+
+  .panels-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+  }
+  @media (max-width: 900px) {
+    .panels-grid { grid-template-columns: 1fr; }
+  }
+
+  .sub-panel {
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    background: var(--panel-bg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .viewport-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 300px;
+    background: var(--scene-bg);
+    touch-action: none;
+    user-select: none;
+  }
+  #sceneCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  #sceneCanvas:active { cursor: grabbing; }
+
+  .scene-hud {
+    position: absolute;
+    top: 8px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    pointer-events: none;
+    gap: 8px;
+  }
+  .hud-pill {
+    pointer-events: auto;
+    background: rgba(15, 23, 42, 0.68);
+    color: #f8fafc;
+    backdrop-filter: blur(6px);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .hud-btn {
+    pointer-events: auto;
+    background: rgba(15, 23, 42, 0.68);
+    color: #f8fafc;
+    backdrop-filter: blur(6px);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    cursor: pointer;
+  }
+  .hud-btn:hover { background: rgba(37, 99, 235, 0.85); }
+
+  .hint-bar {
+    position: absolute;
+    bottom: 8px;
+    left: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.72);
+    padding: 2px 8px;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .hint-bar {
+      background: rgba(15, 23, 42, 0.74);
+      color: #cbd5e1;
+    }
+  }
+  :root[data-theme="dark"] .hint-bar {
+    background: rgba(15, 23, 42, 0.74);
+    color: #cbd5e1;
+  }
+
+  /* Right panel: Transition State Diagram */
+  .diag-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--card-border);
+    background: var(--accent-soft);
+  }
+  .delta-banner {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .diag-key {
+    display: flex;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .key-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .svg-stage {
+    flex: 1;
+    min-height: 260px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 6px;
+  }
+  #fsmSvg {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    display: block;
+  }
+
+  .fsm-edge {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2;
+    opacity: 0.72;
+    transition: stroke-width 0.16s, opacity 0.16s, stroke 0.16s, filter 0.16s;
+  }
+  .fsm-edge.req-edge { stroke: var(--req-color); opacity: 0.78; }
+  .fsm-edge.tick-edge { stroke: var(--tick-color); opacity: 0.72; }
+  .fsm-edge.flash {
+    stroke-width: 4.5;
+    opacity: 1;
+    filter: drop-shadow(0 0 6px currentColor);
+  }
+  .fsm-edge-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    fill: var(--ink);
+    paint-order: stroke;
+    stroke: var(--panel-bg);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+  }
+  .fsm-node-circle {
+    fill: var(--btn-bg);
+    stroke: var(--ink);
+    stroke-width: 2.2;
+    transition: fill 0.22s, stroke 0.22s, filter 0.22s;
+  }
+  .fsm-node-outer {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.8;
+    transition: stroke 0.22s;
+  }
+  .fsm-node.active .fsm-node-circle {
+    fill: var(--accent);
+    stroke: #22c55e;
+    stroke-width: 3.4;
+    filter: drop-shadow(0 0 10px rgba(34, 197, 94, 0.85));
+  }
+  .fsm-node.active .fsm-node-outer { stroke: #22c55e; }
+  .fsm-node-label {
+    font-size: 12px;
+    font-weight: 700;
+    fill: var(--ink);
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+  }
+  .fsm-node.active .fsm-node-label { fill: #ffffff; }
+
+  /* Thin control bar */
+  .control-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    background: var(--panel-bg);
+  }
+  .floor-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .ctl-btn {
+    padding: 6px 12px;
+    border: 1px solid var(--card-border);
+    background: var(--btn-bg);
+    color: var(--ink);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .ctl-btn:hover { border-color: var(--accent); background: var(--btn-hover); }
+  .ctl-btn.pending {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+
+  .status-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 12px;
+    background: var(--accent);
+    color: #fff;
+  }
+  .badge.state-IDLE { background: #64748b; }
+  .badge.state-MOVING_UP { background: #2563eb; }
+  .badge.state-MOVING_DOWN { background: #7c3aed; }
+  .badge.state-DOOR_OPEN { background: #16a34a; }
+
+  /* Bottom compact strip: Path trace + Transition log */
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 12px;
+    min-height: 98px;
+    max-height: 118px;
+  }
+  @media (max-width: 900px) {
+    .bottom-grid { grid-template-columns: 1fr; max-height: none; }
+  }
+  .bottom-box {
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    background: var(--panel-bg);
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .box-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+  .path-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 4px 2px;
+    flex: 1;
+    white-space: nowrap;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    border: 1px solid var(--card-border);
+    background: var(--btn-bg);
+    color: var(--ink);
+  }
+  .chip.latest {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: var(--accent);
+  }
+  .chip-arrow {
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 12px;
+  }
+  #log {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    overflow-y: auto;
+    line-height: 1.45;
+    flex: 1;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>Elevator Control System &mdash; Finite State Machine</h1>
+    <p class="sub">Automata Theory ABA &bull; 3D Simulation &amp; Live Moore Automaton Diagram</p>
+  </div>
+  <button class="theme-btn" id="themeToggle" type="button">Theme: Auto</button>
+</div>
+
+<div class="main-frame">
+  <div class="panels-grid">
+    <!-- LEFT PANEL: 3D Elevator -->
+    <div class="sub-panel">
+      <div class="viewport-wrap" id="viewportWrap">
+        <canvas id="sceneCanvas"></canvas>
+        <div class="scene-hud">
+          <span class="hud-pill" id="hudFloor">Floor 0 &bull; IDLE</span>
+          <button class="hud-btn" id="resetCamBtn" type="button">Reset View</button>
+        </div>
+        <div class="hint-bar">Drag to orbit &bull; Scroll to zoom</div>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL: Transition State Diagram -->
+    <div class="sub-panel">
+      <div class="diag-head">
+        <div class="delta-banner" id="deltaBanner">Ready &mdash; q0 = IDLE (floor 0)</div>
+        <div class="diag-key">
+          <span><i class="key-dot" style="background:var(--req-color)"></i>REQUEST</span>
+          <span><i class="key-dot" style="background:var(--tick-color)"></i>TICK</span>
+        </div>
+      </div>
+      <div class="svg-stage">
+        <svg id="fsmSvg" viewBox="0 0 720 430" preserveAspectRatio="xMidYMid meet" style="color:var(--ink)" aria-label="Elevator FSM State Diagram">
+          <defs>
+            <marker id="arr-req" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--req-color)"></path>
+            </marker>
+            <marker id="arr-tick" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--tick-color)"></path>
+            </marker>
+            <marker id="arr-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="currentColor"></path>
+            </marker>
+          </defs>
+
+          <!-- Start arrow into IDLE -->
+          <path d="M 32 215 L 88 215" stroke="currentColor" stroke-width="2.4" fill="none" marker-end="url(#arr-start)"></path>
+          <text x="58" y="203" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">start</text>
+
+          <!-- Edges -->
+          <g id="fsmEdges">
+            <!-- IDLE -> MOVING_UP -->
+            <path id="edge-IDLE-MOVING_UP" class="fsm-edge tick-edge" d="M 162 180 Q 222 108 308 94" marker-end="url(#arr-tick)"></path>
+            <text x="208" y="114" text-anchor="middle" class="fsm-edge-label">request above</text>
+
+            <!-- IDLE -> MOVING_DOWN -->
+            <path id="edge-IDLE-MOVING_DOWN" class="fsm-edge tick-edge" d="M 162 250 Q 222 322 308 336" marker-end="url(#arr-tick)"></path>
+            <text x="208" y="320" text-anchor="middle" class="fsm-edge-label">request below</text>
+
+            <!-- IDLE -> DOOR_OPEN -->
+            <path id="edge-IDLE-DOOR_OPEN" class="fsm-edge req-edge" d="M 182 204 Q 350 166 516 204" marker-end="url(#arr-req)"></path>
+            <text x="350" y="176" text-anchor="middle" class="fsm-edge-label">request at this floor</text>
+
+            <!-- DOOR_OPEN -> IDLE -->
+            <path id="edge-DOOR_OPEN-IDLE" class="fsm-edge tick-edge" d="M 516 226 Q 350 264 182 226" marker-end="url(#arr-tick)"></path>
+            <text x="350" y="258" text-anchor="middle" class="fsm-edge-label">timer = 0, no requests</text>
+
+            <!-- MOVING_UP -> MOVING_UP (self loop) -->
+            <path id="edge-MOVING_UP-MOVING_UP" class="fsm-edge tick-edge" d="M 328 56 C 302 8 398 8 372 56" marker-end="url(#arr-tick)"></path>
+            <text x="350" y="17" text-anchor="middle" class="fsm-edge-label">TICK, floor not requested</text>
+
+            <!-- MOVING_DOWN -> MOVING_DOWN (self loop) -->
+            <path id="edge-MOVING_DOWN-MOVING_DOWN" class="fsm-edge tick-edge" d="M 328 374 C 302 422 398 422 372 374" marker-end="url(#arr-tick)"></path>
+            <text x="350" y="420" text-anchor="middle" class="fsm-edge-label">TICK, floor not requested</text>
+
+            <!-- MOVING_UP -> DOOR_OPEN -->
+            <path id="edge-MOVING_UP-DOOR_OPEN" class="fsm-edge tick-edge" d="M 392 94 Q 478 108 536 180" marker-end="url(#arr-tick)"></path>
+            <text x="492" y="114" text-anchor="middle" class="fsm-edge-label">TICK, floor requested</text>
+
+            <!-- MOVING_DOWN -> DOOR_OPEN -->
+            <path id="edge-MOVING_DOWN-DOOR_OPEN" class="fsm-edge tick-edge" d="M 392 336 Q 478 322 536 250" marker-end="url(#arr-tick)"></path>
+            <text x="492" y="320" text-anchor="middle" class="fsm-edge-label">TICK, floor requested</text>
+
+            <!-- DOOR_OPEN -> MOVING_UP (inner upper return) -->
+            <path id="edge-DOOR_OPEN-MOVING_UP" class="fsm-edge tick-edge" d="M 522 194 Q 448 158 386 116" marker-end="url(#arr-tick)"></path>
+            <text x="444" y="146" text-anchor="middle" class="fsm-edge-label">timer = 0, requests pending</text>
+
+            <!-- DOOR_OPEN -> MOVING_DOWN (inner lower return) -->
+            <path id="edge-DOOR_OPEN-MOVING_DOWN" class="fsm-edge tick-edge" d="M 522 236 Q 448 272 386 314" marker-end="url(#arr-tick)"></path>
+            <text x="444" y="290" text-anchor="middle" class="fsm-edge-label">timer = 0, requests pending</text>
+
+            <!-- DOOR_OPEN -> DOOR_OPEN (self loop) -->
+            <path id="edge-DOOR_OPEN-DOOR_OPEN" class="fsm-edge tick-edge" d="M 594 196 C 646 170 646 260 594 234" marker-end="url(#arr-tick)"></path>
+            <text x="652" y="215" text-anchor="middle" class="fsm-edge-label">TICK, timer &gt; 0</text>
+          </g>
+
+          <!-- State circles -->
+          <g id="fsmNodes">
+            <g id="node-IDLE" class="fsm-node active">
+              <circle cx="136" cy="215" r="44" class="fsm-node-outer"></circle>
+              <circle cx="136" cy="215" r="38" class="fsm-node-circle"></circle>
+              <text x="136" y="215" class="fsm-node-label">IDLE</text>
+            </g>
+            <g id="node-MOVING_UP" class="fsm-node">
+              <circle cx="350" cy="90" r="38" class="fsm-node-circle"></circle>
+              <text x="350" y="90" class="fsm-node-label">MOVING_UP</text>
+            </g>
+            <g id="node-MOVING_DOWN" class="fsm-node">
+              <circle cx="350" cy="340" r="38" class="fsm-node-circle"></circle>
+              <text x="350" y="340" class="fsm-node-label">MOVING_DOWN</text>
+            </g>
+            <g id="node-DOOR_OPEN" class="fsm-node">
+              <circle cx="556" cy="215" r="38" class="fsm-node-circle"></circle>
+              <text x="556" y="215" class="fsm-node-label">DOOR_OPEN</text>
+            </g>
+          </g>
+
+          <circle id="fsmAnimDot" r="6" fill="#ea580c" stroke="#ffffff" stroke-width="2" visibility="hidden"></circle>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- THIN CONTROL BAR -->
+  <div class="control-bar">
+    <div class="floor-btns" id="panel"></div>
+    <div class="status-chips">
+      <span>State: <span class="badge state-IDLE" id="state">IDLE</span></span>
+      <span>Floor: <b id="floorVal">0</b></span>
+      <span>Target: <b id="targetVal">-1</b></span>
+      <span>Pending: <b id="reqs">[]</b></span>
+    </div>
+  </div>
+
+  <!-- BOTTOM COMPACT AREA: Path trace + Transition log -->
+  <div class="bottom-grid">
+    <div class="bottom-box">
+      <div class="box-title">Path trace (current trip)</div>
+      <div class="path-strip" id="pathStrip"></div>
+    </div>
+    <div class="bottom-box">
+      <div class="box-title">Transition log (latest first)</div>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ------------------------------------------------------------------
+// Theme handling (prefers-color-scheme + optional manual toggle)
+// ------------------------------------------------------------------
+const themeModes = ['auto', 'light', 'dark'];
+let themeModeIdx = 0;
+const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+
+function isDarkMode() {
+  const forced = document.documentElement.getAttribute('data-theme');
+  if (forced === 'dark') return true;
+  if (forced === 'light') return false;
+  return darkMedia.matches;
+}
+
+function updateThemeButton() {
+  const mode = themeModes[themeModeIdx];
+  document.getElementById('themeToggle').textContent =
+    'Theme: ' + mode.charAt(0).toUpperCase() + mode.slice(1);
+}
+
+document.getElementById('themeToggle').addEventListener('click', () => {
+  themeModeIdx = (themeModeIdx + 1) % themeModes.length;
+  const mode = themeModes[themeModeIdx];
+  if (mode === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', mode);
+  updateThemeButton();
+  applySceneTheme();
+});
+darkMedia.addEventListener('change', () => applySceneTheme());
+
+// ------------------------------------------------------------------
+// 3D Elevator Scene (Three.js r128, transparent canvas)
+// ------------------------------------------------------------------
+const FLOOR_HEIGHT = 2.6;
+const CABIN_W = 1.65;
+const CABIN_H = 2.05;
+const CABIN_D = 1.55;
+const DOOR_W = 0.68;
+const DOOR_H = 1.82;
+const SHAFT_W = 2.15;
+const SHAFT_D = 2.45;
+
+let floors = 5;
+let builtUI = false;
+let built3D = false;
+
+let simState = { floor: 0, floors: 5, state: 'IDLE', target: -1, seq: 0, requests: [], trace: [], log: [] };
+let targetCabinY = 0;
+let currentCabinY = 0;
+let targetDoorOpen = 0;
+let currentDoorOpen = 0;
+
+let scene, camera, renderer;
+let buildingGroup, cabinGroup, leftDoor, rightDoor;
+let cabinCableL, cabinCableR, cwGroup, cwCable, pulleyCabin, pulleyCW;
+let floorMarkers = [];
+let groundMat, slabMat, columnMat, glassMat, railMat, gridHelper;
+let hemiLight, dirLight;
+
+// Custom Orbit Controls (OrbitControls is not bundled in r128 core)
+const orbit = {
+  theta: 0.58,
+  phi: 1.18,
+  radius: 15.5,
+  targetTheta: 0.58,
+  targetPhi: 1.18,
+  targetRadius: 15.5,
+  target: new THREE.Vector3(0, 5.4, 0),
+  dragging: false,
+  lastX: 0,
+  lastY: 0
+};
+
+function resetOrbitView() {
+  orbit.targetTheta = 0.58;
+  orbit.targetPhi = 1.18;
+  orbit.targetRadius = Math.max(13, floors * 3.1);
+}
+
+function makeFloorLabelSprite(floorIdx, dark) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = dark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+  ctx.strokeStyle = dark ? '#60a5fa' : '#2563eb';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(24, 6);
+  ctx.arcTo(250, 6, 250, 90, 18);
+  ctx.arcTo(250, 90, 6, 90, 18);
+  ctx.arcTo(6, 90, 6, 6, 18);
+  ctx.arcTo(6, 6, 250, 6, 18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = dark ? '#f1f5f9' : '#111827';
+  ctx.font = 'bold 42px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Floor ' + floorIdx, 128, 49);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(1.45, 0.54, 1);
+  return sprite;
+}
+
+function initThree() {
+  const wrap = document.getElementById('viewportWrap');
+  const canvas = document.getElementById('sceneCanvas');
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(42, Math.max(1, wrap.clientWidth) / Math.max(1, wrap.clientHeight), 0.1, 120);
+
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(wrap.clientWidth, wrap.clientHeight, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  hemiLight = new THREE.HemisphereLight(0xffffff, 0x64748b, 0.78);
+  hemiLight.position.set(0, 24, 0);
+  scene.add(hemiLight);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+
+  dirLight = new THREE.DirectionalLight(0xfffbeb, 0.9);
+  dirLight.position.set(10, 18, 12);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.width = 1024;
+  dirLight.shadow.mapSize.height = 1024;
+  dirLight.shadow.camera.near = 2;
+  dirLight.shadow.camera.far = 45;
+  const d = 12;
+  dirLight.shadow.camera.left = -d;
+  dirLight.shadow.camera.right = d;
+  dirLight.shadow.camera.top = d + 6;
+  dirLight.shadow.camera.bottom = -d + 4;
+  dirLight.shadow.bias = -0.0005;
+  scene.add(dirLight);
+
+  const fillLight = new THREE.DirectionalLight(0xbfdbfe, 0.35);
+  fillLight.position.set(-10, 8, -8);
+  scene.add(fillLight);
+
+  groundMat = new THREE.MeshStandardMaterial({
+    color: 0xdbe3ef,
+    roughness: 0.92,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.38
+  });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(14, 48), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.08;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  gridHelper = new THREE.GridHelper(22, 22, 0x64748b, 0x94a3b8);
+  gridHelper.position.y = -0.07;
+  gridHelper.material.transparent = true;
+  gridHelper.material.opacity = 0.45;
+  scene.add(gridHelper);
+
+  buildingGroup = new THREE.Group();
+  scene.add(buildingGroup);
+
+  setupOrbitControls(canvas);
+  document.getElementById('resetCamBtn').addEventListener('click', resetOrbitView);
+
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(resizeRenderer).observe(wrap);
+  }
+  window.addEventListener('resize', resizeRenderer);
+}
+
+function resizeRenderer() {
+  if (!renderer || !camera) return;
+  const wrap = document.getElementById('viewportWrap');
+  const w = Math.max(100, wrap.clientWidth);
+  const h = Math.max(100, wrap.clientHeight);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}
+
+function setupOrbitControls(canvas) {
+  canvas.addEventListener('pointerdown', (e) => {
+    orbit.dragging = true;
+    orbit.lastX = e.clientX;
+    orbit.lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!orbit.dragging) return;
+    const dx = e.clientX - orbit.lastX;
+    const dy = e.clientY - orbit.lastY;
+    orbit.lastX = e.clientX;
+    orbit.lastY = e.clientY;
+    orbit.targetTheta -= dx * 0.0085;
+    orbit.targetPhi = Math.max(0.24, Math.min(Math.PI / 2 - 0.03, orbit.targetPhi - dy * 0.0075));
+  });
+
+  const endDrag = (e) => {
+    orbit.dragging = false;
+    if (e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    orbit.targetRadius = Math.max(7.5, Math.min(28, orbit.targetRadius + e.deltaY * 0.012));
+  }, { passive: false });
+
+  canvas.addEventListener('dblclick', resetOrbitView);
+}
+
+function build3DBuilding(n) {
+  while (buildingGroup.children.length > 0) {
+    buildingGroup.remove(buildingGroup.children[0]);
+  }
+  floorMarkers = [];
+
+  const totalH = n * FLOOR_HEIGHT + 0.7;
+  orbit.target.set(0, ((n - 1) * FLOOR_HEIGHT) / 2 + 1.0, 0);
+  orbit.targetRadius = Math.max(13, n * 3.1);
+  orbit.radius = orbit.targetRadius;
+
+  slabMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72, metalness: 0.12 });
+  columnMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.55 });
+  railMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35, metalness: 0.75 });
+  glassMat = new THREE.MeshPhongMaterial({
+    color: 0x93c5fd,
+    transparent: true,
+    opacity: 0.16,
+    shininess: 110,
+    specular: 0xffffff,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(SHAFT_W + 2.6, 0.16, SHAFT_D + 1.4),
+    columnMat
+  );
+  plinth.position.set(0.65, -0.04, -0.1);
+  plinth.receiveShadow = true;
+  plinth.castShadow = true;
+  buildingGroup.add(plinth);
+
+  for (let f = 0; f < n; f++) {
+    const y = f * FLOOR_HEIGHT;
+
+    const wing = new THREE.Mesh(
+      new THREE.BoxGeometry(2.05, 0.14, SHAFT_D + 0.5),
+      slabMat
+    );
+    wing.position.set(SHAFT_W / 2 + 1.02, y - 0.07, -0.15);
+    wing.castShadow = true;
+    wing.receiveShadow = true;
+    buildingGroup.add(wing);
+
+    const backSill = new THREE.Mesh(
+      new THREE.BoxGeometry(SHAFT_W + 0.2, 0.1, 0.18),
+      slabMat
+    );
+    backSill.position.set(0, y - 0.05, -SHAFT_D / 2 - 0.02);
+    buildingGroup.add(backSill);
+
+    const leftSill = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.1, SHAFT_D + 0.2),
+      slabMat
+    );
+    leftSill.position.set(-SHAFT_W / 2 - 0.04, y - 0.05, -0.15);
+    buildingGroup.add(leftSill);
+
+    const markerMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      emissive: 0x000000,
+      roughness: 0.4
+    });
+    const marker = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.45), markerMat);
+    marker.position.set(SHAFT_W / 2 + 0.12, y + 0.22, SHAFT_D / 2 - 0.2);
+    buildingGroup.add(marker);
+    floorMarkers.push(marker);
+
+    const label = makeFloorLabelSprite(f, isDarkMode());
+    label.position.set(SHAFT_W / 2 + 1.45, y + 0.65, SHAFT_D / 2 - 0.15);
+    label.userData.floorIdx = f;
+    buildingGroup.add(label);
+  }
+
+  const colPositions = [
+    [-SHAFT_W / 2, -SHAFT_D / 2 - 0.15],
+    [SHAFT_W / 2, -SHAFT_D / 2 - 0.15],
+    [-SHAFT_W / 2, SHAFT_D / 2 - 0.15],
+    [SHAFT_W / 2, SHAFT_D / 2 - 0.15],
+    [SHAFT_W / 2 + 1.98, -SHAFT_D / 2 - 0.35],
+    [SHAFT_W / 2 + 1.98, SHAFT_D / 2 + 0.05]
+  ];
+  colPositions.forEach(([cx, cz]) => {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.11, totalH, 0.11), columnMat);
+    col.position.set(cx, totalH / 2, cz);
+    col.castShadow = true;
+    buildingGroup.add(col);
+  });
+
+  [-CABIN_W / 2 - 0.1, CABIN_W / 2 + 0.1].forEach((rx) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, totalH, 0.07), railMat);
+    rail.position.set(rx, totalH / 2, 0.12);
+    buildingGroup.add(rail);
+  });
+  [-0.45, 0.45].forEach((rx) => {
+    const cwRail = new THREE.Mesh(new THREE.BoxGeometry(0.04, totalH, 0.05), railMat);
+    cwRail.position.set(rx, totalH / 2, -0.96);
+    buildingGroup.add(cwRail);
+  });
+
+  const glassCenterY = totalH / 2;
+  const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(SHAFT_W, totalH), glassMat);
+  frontGlass.position.set(0, glassCenterY, SHAFT_D / 2 - 0.15);
+  buildingGroup.add(frontGlass);
+
+  const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(SHAFT_W, totalH), glassMat);
+  backGlass.position.set(0, glassCenterY, -SHAFT_D / 2 - 0.15);
+  buildingGroup.add(backGlass);
+
+  const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(SHAFT_D, totalH), glassMat);
+  leftGlass.rotation.y = Math.PI / 2;
+  leftGlass.position.set(-SHAFT_W / 2, glassCenterY, -0.15);
+  buildingGroup.add(leftGlass);
+
+  const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(SHAFT_D, totalH), glassMat);
+  rightGlass.rotation.y = Math.PI / 2;
+  rightGlass.position.set(SHAFT_W / 2, glassCenterY, -0.15);
+  buildingGroup.add(rightGlass);
+
+  const crown = new THREE.Mesh(
+    new THREE.BoxGeometry(SHAFT_W + 2.25, 0.24, SHAFT_D + 0.55),
+    columnMat
+  );
+  crown.position.set(0.95, totalH + 0.1, -0.15);
+  crown.castShadow = true;
+  buildingGroup.add(crown);
+
+  const pulleyGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.14, 24);
+  const pulleyMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.7 });
+  pulleyCabin = new THREE.Mesh(pulleyGeo, pulleyMat);
+  pulleyCabin.rotation.z = Math.PI / 2;
+  pulleyCabin.position.set(0, totalH - 0.18, 0.12);
+  buildingGroup.add(pulleyCabin);
+
+  pulleyCW = new THREE.Mesh(pulleyGeo, pulleyMat);
+  pulleyCW.rotation.z = Math.PI / 2;
+  pulleyCW.position.set(0, totalH - 0.18, -0.96);
+  buildingGroup.add(pulleyCW);
+
+  cabinGroup = new THREE.Group();
+  cabinGroup.position.set(0, 0, 0.12);
+  buildingGroup.add(cabinGroup);
+
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.35, metalness: 0.4 });
+  const interiorMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8, metalness: 0.05 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+
+  const cFloor = new THREE.Mesh(new THREE.BoxGeometry(CABIN_W, 0.1, CABIN_D), trimMat);
+  cFloor.position.y = 0.05;
+  cFloor.castShadow = true;
+  cabinGroup.add(cFloor);
+
+  const cRoof = new THREE.Mesh(new THREE.BoxGeometry(CABIN_W, 0.12, CABIN_D), shellMat);
+  cRoof.position.y = CABIN_H - 0.06;
+  cRoof.castShadow = true;
+  cabinGroup.add(cRoof);
+
+  const glowPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(CABIN_W - 0.3, 0.03, CABIN_D - 0.3),
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
+  );
+  glowPanel.position.y = CABIN_H - 0.13;
+  cabinGroup.add(glowPanel);
+
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(CABIN_W, CABIN_H - 0.16, 0.08), interiorMat);
+  backWall.position.set(0, CABIN_H / 2, -CABIN_D / 2 + 0.04);
+  backWall.castShadow = true;
+  cabinGroup.add(backWall);
+
+  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, CABIN_H - 0.16, CABIN_D), shellMat);
+  leftWall.position.set(-CABIN_W / 2 + 0.04, CABIN_H / 2, 0);
+  leftWall.castShadow = true;
+  cabinGroup.add(leftWall);
+
+  const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, CABIN_H - 0.16, CABIN_D), shellMat);
+  rightWall.position.set(CABIN_W / 2 - 0.04, CABIN_H / 2, 0);
+  rightWall.castShadow = true;
+  cabinGroup.add(rightWall);
+
+  const jambW = (CABIN_W - DOOR_W * 2) / 2;
+  const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(jambW, CABIN_H - 0.14, 0.09), trimMat);
+  leftJamb.position.set(-CABIN_W / 2 + jambW / 2, CABIN_H / 2, CABIN_D / 2 - 0.04);
+  cabinGroup.add(leftJamb);
+
+  const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(jambW, CABIN_H - 0.14, 0.09), trimMat);
+  rightJamb.position.set(CABIN_W / 2 - jambW / 2, CABIN_H / 2, CABIN_D / 2 - 0.04);
+  cabinGroup.add(rightJamb);
+
+  const header = new THREE.Mesh(new THREE.BoxGeometry(CABIN_W, 0.16, 0.1), trimMat);
+  header.position.set(0, CABIN_H - 0.14, CABIN_D / 2 - 0.04);
+  cabinGroup.add(header);
+
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.25, metalness: 0.6 });
+  const doorStripeMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4, metalness: 0.4 });
+
+  leftDoor = new THREE.Group();
+  const ldMesh = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W - 0.015, DOOR_H, 0.05), doorMat);
+  const ldStripe = new THREE.Mesh(new THREE.BoxGeometry(0.08, DOOR_H - 0.2, 0.06), doorStripeMat);
+  ldStripe.position.x = DOOR_W / 2 - 0.08;
+  leftDoor.add(ldMesh, ldStripe);
+  leftDoor.position.set(-DOOR_W / 2, DOOR_H / 2 + 0.09, CABIN_D / 2 - 0.06);
+  cabinGroup.add(leftDoor);
+
+  rightDoor = new THREE.Group();
+  const rdMesh = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W - 0.015, DOOR_H, 0.05), doorMat);
+  const rdStripe = new THREE.Mesh(new THREE.BoxGeometry(0.08, DOOR_H - 0.2, 0.06), doorStripeMat);
+  rdStripe.position.x = -DOOR_W / 2 + 0.08;
+  rightDoor.add(rdMesh, rdStripe);
+  rightDoor.position.set(DOOR_W / 2, DOOR_H / 2 + 0.09, CABIN_D / 2 - 0.06);
+  cabinGroup.add(rightDoor);
+
+  cwGroup = new THREE.Group();
+  const cwBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.84, 1.35, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.65 })
+  );
+  cwBody.position.y = 0.675;
+  cwBody.castShadow = true;
+  cwGroup.add(cwBody);
+  cwGroup.position.set(0, (n - 1) * FLOOR_HEIGHT, -0.96);
+  buildingGroup.add(cwGroup);
+
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.85 });
+  const unitCableGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 8);
+  cabinCableL = new THREE.Mesh(unitCableGeo, cableMat);
+  cabinCableR = new THREE.Mesh(unitCableGeo, cableMat);
+  cwCable = new THREE.Mesh(unitCableGeo, cableMat);
+  buildingGroup.add(cabinCableL, cabinCableR, cwCable);
+
+  buildingGroup.userData.topPulleyY = totalH - 0.18;
+  built3D = true;
+  applySceneTheme();
+}
+
+function applySceneTheme() {
+  if (!scene) return;
+  const dark = isDarkMode();
+  scene.background = null;
+  if (groundMat) {
+    groundMat.color.setHex(dark ? 0x111a2e : 0xdbe3ef);
+    groundMat.opacity = dark ? 0.48 : 0.38;
+  }
+  if (slabMat) slabMat.color.setHex(dark ? 0x475569 : 0xcbd5e1);
+  if (columnMat) columnMat.color.setHex(dark ? 0x334155 : 0x475569);
+  if (glassMat) {
+    glassMat.color.setHex(dark ? 0x38bdf8 : 0x93c5fd);
+    glassMat.opacity = dark ? 0.14 : 0.18;
+  }
+  if (gridHelper) {
+    scene.remove(gridHelper);
+    if (gridHelper.geometry) gridHelper.geometry.dispose();
+    if (gridHelper.material) gridHelper.material.dispose();
+    gridHelper = new THREE.GridHelper(22, 22, dark ? 0x475569 : 0x64748b, dark ? 0x334155 : 0x94a3b8);
+    gridHelper.position.y = -0.07;
+    gridHelper.material.transparent = true;
+    gridHelper.material.opacity = 0.45;
+    scene.add(gridHelper);
+  }
+  if (buildingGroup) {
+    buildingGroup.children.forEach((child) => {
+      if (child.isSprite && child.userData.floorIdx !== undefined) {
+        const fresh = makeFloorLabelSprite(child.userData.floorIdx, dark);
+        child.material.map.dispose();
+        child.material.map = fresh.material.map;
+        child.material.needsUpdate = true;
+        fresh.material.dispose();
+      }
+    });
+  }
+}
+
+let lastTime = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+  lastTime = now;
+
+  const camAlpha = 1 - Math.exp(-12 * dt);
+  orbit.theta += (orbit.targetTheta - orbit.theta) * camAlpha;
+  orbit.phi += (orbit.targetPhi - orbit.phi) * camAlpha;
+  orbit.radius += (orbit.targetRadius - orbit.radius) * camAlpha;
+
+  if (camera) {
+    const sinPhi = Math.sin(orbit.phi);
+    camera.position.set(
+      orbit.target.x + orbit.radius * sinPhi * Math.sin(orbit.theta),
+      orbit.target.y + orbit.radius * Math.cos(orbit.phi),
+      orbit.target.z + orbit.radius * sinPhi * Math.cos(orbit.theta)
+    );
+    camera.lookAt(orbit.target);
+  }
+
+  if (built3D && cabinGroup) {
+    const moveAlpha = 1 - Math.exp(-6.5 * dt);
+    currentCabinY += (targetCabinY - currentCabinY) * moveAlpha;
+    cabinGroup.position.y = currentCabinY;
+
+    const doorAlpha = 1 - Math.exp(-8.5 * dt);
+    currentDoorOpen += (targetDoorOpen - currentDoorOpen) * doorAlpha;
+    const slideOffset = currentDoorOpen * (DOOR_W * 0.92);
+    leftDoor.position.x = -DOOR_W / 2 - slideOffset;
+    rightDoor.position.x = DOOR_W / 2 + slideOffset;
+
+    const maxTravel = (floors - 1) * FLOOR_HEIGHT;
+    const cwY = maxTravel - currentCabinY;
+    cwGroup.position.y = cwY;
+
+    const topY = buildingGroup.userData.topPulleyY;
+    const cabTopY = currentCabinY + CABIN_H;
+    const cabCableLen = Math.max(0.05, topY - cabTopY);
+    cabinCableL.scale.y = cabCableLen;
+    cabinCableL.position.set(-0.14, cabTopY + cabCableLen / 2, 0.12);
+    cabinCableR.scale.y = cabCableLen;
+    cabinCableR.position.set(0.14, cabTopY + cabCableLen / 2, 0.12);
+
+    const cwTopY = cwY + 1.35;
+    const cwCableLen = Math.max(0.05, topY - cwTopY);
+    cwCable.scale.y = cwCableLen;
+    cwCable.position.set(0, cwTopY + cwCableLen / 2, -0.96);
+
+    const angle = currentCabinY / 0.28;
+    pulleyCabin.rotation.x = angle;
+    pulleyCW.rotation.x = -angle;
+  }
+
+  if (renderer && scene && camera) {
+    renderer.render(scene, camera);
+  }
+}
+
+// ------------------------------------------------------------------
+// Diagram Animation + Path Trace (ordered playback via seq & trace)
+// ------------------------------------------------------------------
+let lastHandledSeq = null;
+let animList = [];
+let animPlaying = false;
+let flashTimer = null;
+let dotRaf = null;
+let pathChips = [{ text: 'IDLE', state: 'IDLE' }];
+
+function setDiagramActiveState(stateName) {
+  document.querySelectorAll('.fsm-node').forEach((node) => {
+    node.classList.toggle('active', node.id === 'node-' + stateName);
+  });
+}
+
+function renderPathChips() {
+  const strip = document.getElementById('pathStrip');
+  strip.innerHTML = '';
+  pathChips.forEach((item, idx) => {
+    if (idx > 0) {
+      const arr = document.createElement('span');
+      arr.className = 'chip-arrow';
+      arr.textContent = '\u2192';
+      strip.appendChild(arr);
+    }
+    const chip = document.createElement('span');
+    chip.className = 'chip' + (idx === pathChips.length - 1 ? ' latest' : '');
+    chip.textContent = item.text;
+    strip.appendChild(chip);
+  });
+  strip.scrollLeft = strip.scrollWidth;
+}
+
+function formatChipText(tr) {
+  if (tr.to === 'IDLE') return 'IDLE';
+  if (tr.from === 'DOOR_OPEN' && tr.to === 'DOOR_OPEN') return 'DOOR_OPEN';
+  return tr.to + ' (f' + tr.floor + ')';
+}
+
+function formatBanner(tr) {
+  let note = 'floor ' + tr.floor;
+  if (tr.to === 'DOOR_OPEN' && tr.from !== 'DOOR_OPEN') {
+    note = 'floor ' + tr.floor + ' reached';
+  } else if (tr.from === tr.to && (tr.to === 'MOVING_UP' || tr.to === 'MOVING_DOWN')) {
+    note = 'passing floor ' + tr.floor;
+  } else if (tr.from === 'DOOR_OPEN' && tr.to === 'DOOR_OPEN') {
+    note = tr.input.startsWith('REQUEST') ? 'door timer reset' : 'door open tick';
+  }
+  return '\u03b4(' + tr.from + ', ' + tr.input + ') = ' + tr.to + '   (' + note + ')';
+}
+
+function playEdgeAnimation(tr, durationMs) {
+  const isReq = tr.input.startsWith('REQUEST');
+  const color = isReq ? '#2563eb' : '#ea580c';
+
+  document.querySelectorAll('.fsm-edge.flash').forEach((el) => {
+    el.classList.remove('flash');
+    el.style.stroke = '';
+  });
+
+  const edgeEl = document.getElementById('edge-' + tr.from + '-' + tr.to);
+  if (!edgeEl) return;
+
+  edgeEl.style.stroke = color;
+  edgeEl.classList.add('flash');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    edgeEl.classList.remove('flash');
+    edgeEl.style.stroke = '';
+  }, durationMs);
+
+  if (dotRaf) cancelAnimationFrame(dotRaf);
+  const dot = document.getElementById('fsmAnimDot');
+  const totalLen = edgeEl.getTotalLength();
+  dot.setAttribute('fill', color);
+  dot.setAttribute('visibility', 'visible');
+
+  const start = performance.now();
+  const travelMs = Math.max(260, durationMs - 60);
+  function stepDot(now) {
+    const p = Math.min(1, (now - start) / travelMs);
+    const pt = edgeEl.getPointAtLength(p * totalLen);
+    dot.setAttribute('cx', pt.x);
+    dot.setAttribute('cy', pt.y);
+    if (p < 1) {
+      dotRaf = requestAnimationFrame(stepDot);
+    } else {
+      dot.setAttribute('visibility', 'hidden');
+    }
+  }
+  dotRaf = requestAnimationFrame(stepDot);
+}
+
+function playNextAnim() {
+  if (animList.length === 0) {
+    animPlaying = false;
+    return;
+  }
+  animPlaying = true;
+  const tr = animList.shift();
+  const durationMs = animList.length >= 2 ? 460 : 780;
+
+  if (tr.from === 'IDLE' && pathChips.length > 1 && pathChips[pathChips.length - 1].state === 'IDLE') {
+    pathChips = [{ text: 'IDLE', state: 'IDLE' }];
+  }
+  pathChips.push({ text: formatChipText(tr), state: tr.to });
+  if (pathChips.length > 36) pathChips.shift();
+  renderPathChips();
+
+  document.getElementById('deltaBanner').textContent = formatBanner(tr);
+  setDiagramActiveState(tr.to);
+  playEdgeAnimation(tr, durationMs);
+
+  setTimeout(playNextAnim, durationMs);
+}
+
+function syncDiagramFromState(s) {
+  if (lastHandledSeq === null) {
+    lastHandledSeq = s.seq || 0;
+    setDiagramActiveState(s.state);
+    if (Array.isArray(s.trace) && s.trace.length > 0) {
+      const last = s.trace[s.trace.length - 1];
+      document.getElementById('deltaBanner').textContent = formatBanner(last);
+      pathChips = [{ text: 'IDLE', state: 'IDLE' }];
+      s.trace.forEach((tr) => pathChips.push({ text: formatChipText(tr), state: tr.to }));
+    }
+    renderPathChips();
+    return;
+  }
+
+  if (s.seq < lastHandledSeq) {
+    lastHandledSeq = 0;
+    animList = [];
+    animPlaying = false;
+    clearTimeout(flashTimer);
+    if (dotRaf) cancelAnimationFrame(dotRaf);
+    document.getElementById('fsmAnimDot').setAttribute('visibility', 'hidden');
+    document.querySelectorAll('.fsm-edge.flash').forEach((el) => {
+      el.classList.remove('flash');
+      el.style.stroke = '';
+    });
+    pathChips = [{ text: 'IDLE', state: 'IDLE' }];
+    renderPathChips();
+    setDiagramActiveState(s.state);
+    document.getElementById('deltaBanner').textContent = 'Ready \u2014 q0 = IDLE (floor 0)';
+  }
+
+  if (Array.isArray(s.trace) && s.seq > lastHandledSeq) {
+    const fresh = s.trace.filter((t) => t.seq > lastHandledSeq).sort((a, b) => a.seq - b.seq);
+    if (fresh.length > 0) {
+      lastHandledSeq = fresh[fresh.length - 1].seq;
+      animList.push(...fresh);
+      if (!animPlaying) playNextAnim();
+    }
+  }
+}
+
+// ------------------------------------------------------------------
+// Controls & /api/state Polling
+// ------------------------------------------------------------------
+function buildButtons(n) {
+  floors = n;
+  const panel = document.getElementById('panel');
+  panel.innerHTML = '';
+  for (let f = 0; f < n; f++) {
+    const b = document.createElement('button');
+    b.id = 'btn' + f;
+    b.type = 'button';
+    b.className = 'ctl-btn';
+    b.textContent = 'Floor ' + f;
+    b.onclick = () => fetch('/api/request?floor=' + f, { method: 'POST' })
+      .then((r) => r.json())
+      .then(render)
+      .catch(() => {});
+    panel.appendChild(b);
+  }
+  const rst = document.createElement('button');
+  rst.type = 'button';
+  rst.className = 'ctl-btn';
+  rst.textContent = 'Reset';
+  rst.onclick = resetSim;
+  panel.appendChild(rst);
+  builtUI = true;
+}
+
+function render(s) {
+  simState = s;
+  if (!builtUI || floors !== s.floors) {
+    buildButtons(s.floors);
+    build3DBuilding(s.floors);
+  }
+
+  targetCabinY = s.floor * FLOOR_HEIGHT;
+  targetDoorOpen = s.state === 'DOOR_OPEN' ? 1 : 0;
+
+  document.getElementById('hudFloor').textContent = 'Floor ' + s.floor + ' \u2022 ' + s.state;
+
+  const badge = document.getElementById('state');
+  badge.textContent = s.state;
+  badge.className = 'badge state-' + s.state;
+
+  document.getElementById('floorVal').textContent = s.floor;
+  document.getElementById('targetVal').textContent = s.target >= 0 ? s.target : '-';
+  document.getElementById('reqs').textContent = '[' + s.requests.join(', ') + ']';
+
+  for (let f = 0; f < floors; f++) {
+    const btn = document.getElementById('btn' + f);
+    if (btn) btn.classList.toggle('pending', s.requests.includes(f));
+
+    if (floorMarkers[f]) {
+      const isCurrent = f === s.floor;
+      const isPending = s.requests.includes(f);
+      const mat = floorMarkers[f].material;
+      if (isCurrent && s.state === 'DOOR_OPEN') {
+        mat.color.setHex(0x22c55e);
+        mat.emissive.setHex(0x16a34a);
+      } else if (isCurrent) {
+        mat.color.setHex(0x3b82f6);
+        mat.emissive.setHex(0x1d4ed8);
+      } else if (isPending) {
+        mat.color.setHex(0xf59e0b);
+        mat.emissive.setHex(0xb45309);
+      } else {
+        mat.color.setHex(0x94a3b8);
+        mat.emissive.setHex(0x000000);
+      }
+    }
+  }
+
+  const logEl = document.getElementById('log');
+  logEl.innerHTML = '';
+  (s.log || []).forEach((line) => {
+    const div = document.createElement('div');
+    div.textContent = line;
+    logEl.appendChild(div);
+  });
+
+  syncDiagramFromState(s);
+}
+
+function refresh() {
+  return fetch('/api/state')
+    .then((r) => r.json())
+    .then(render)
+    .catch(() => {});
+}
+
+function resetSim() {
+  fetch('/api/reset', { method: 'POST' })
+    .then((r) => r.json())
+    .then(render)
+    .catch(() => {});
+}
+
+window.__elevator3D = {
+  getCabinY: () => currentCabinY,
+  getTargetY: () => targetCabinY,
+  getDoorOpen: () => currentDoorOpen,
+  getState: () => simState
+};
+
+initThree();
+requestAnimationFrame(animate);
+renderPathChips();
+refresh();
+setInterval(refresh, 400);
+</script>
+</body>
+</html>
