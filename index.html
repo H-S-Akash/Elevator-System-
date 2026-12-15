@@ -90,6 +90,45 @@
   h1 { margin: 0; font-size: 19px; line-height: 1.2; }
   p.sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 
+  .header-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .mode-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid var(--card-border);
+    background: var(--btn-bg);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .mode-badge::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #94a3b8;
+  }
+  .mode-badge.mode-java {
+    color: #16a34a;
+    border-color: rgba(22, 163, 74, 0.35);
+    background: rgba(22, 163, 74, 0.12);
+  }
+  .mode-badge.mode-java::before { background: #22c55e; }
+  .mode-badge.mode-local {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .mode-badge.mode-local::before { background: var(--accent); }
+
   .theme-btn {
     padding: 6px 11px;
     border: 1px solid var(--card-border);
@@ -446,7 +485,10 @@
 
 <div class="header">
   <div>
-    <h1>Elevator Control System &mdash; Finite State Machine</h1>
+    <div class="header-title-row">
+      <h1>Elevator Control System &mdash; Finite State Machine</h1>
+      <span class="mode-badge" id="backendBadge">Backend: Checking...</span>
+    </div>
     <p class="sub">Automata Theory ABA &bull; 3D Simulation &amp; Live Moore Automaton Diagram</p>
   </div>
   <button class="theme-btn" id="themeToggle" type="button">Theme: Auto</button>
@@ -652,6 +694,8 @@ let floorMarkers = [];
 let groundMat, slabMat, columnMat, glassMat, railMat, gridHelper;
 let hemiLight, dirLight;
 
+const HAS_THREE = typeof THREE !== 'undefined';
+
 // Custom Orbit Controls (OrbitControls is not bundled in r128 core)
 const orbit = {
   theta: 0.58,
@@ -660,7 +704,7 @@ const orbit = {
   targetTheta: 0.58,
   targetPhi: 1.18,
   targetRadius: 15.5,
-  target: new THREE.Vector3(0, 5.4, 0),
+  target: HAS_THREE ? new THREE.Vector3(0, 5.4, 0) : { x: 0, y: 5.4, z: 0 },
   dragging: false,
   lastX: 0,
   lastY: 0
@@ -706,6 +750,7 @@ function makeFloorLabelSprite(floorIdx, dark) {
 }
 
 function initThree() {
+  if (!HAS_THREE) return;
   const wrap = document.getElementById('viewportWrap');
   const canvas = document.getElementById('sceneCanvas');
 
@@ -821,6 +866,7 @@ function setupOrbitControls(canvas) {
 }
 
 function build3DBuilding(n) {
+  if (!HAS_THREE || !buildingGroup) return;
   while (buildingGroup.children.length > 0) {
     buildingGroup.remove(buildingGroup.children[0]);
   }
@@ -1310,8 +1356,266 @@ function syncDiagramFromState(s) {
 }
 
 // ------------------------------------------------------------------
-// Controls & /api/state Polling
+// In-browser ElevatorFSM (exact port of ElevatorServer.ElevatorFSM)
 // ------------------------------------------------------------------
+class LocalElevatorFSM {
+  constructor() {
+    this.FLOORS = 5;
+    this.DOOR_TICKS = 2;
+    this.state = 'IDLE';
+    this.floor = 0;
+    this.doorTimer = 0;
+    this.lastDirUp = true;
+    this.requests = []; // sorted unique ascending integers (TreeSet<Integer>)
+    this.log = [];
+    this.trace = [];
+    this.lastTransition = null;
+    this.step = 0;
+    this.seq = 0;
+  }
+
+  _hasRequest(f) {
+    return this.requests.includes(f);
+  }
+
+  _addRequest(f) {
+    if (this._hasRequest(f)) return false;
+    this.requests.push(f);
+    this.requests.sort((a, b) => a - b);
+    return true;
+  }
+
+  _removeRequest(f) {
+    const idx = this.requests.indexOf(f);
+    if (idx === -1) return false;
+    this.requests.splice(idx, 1);
+    return true;
+  }
+
+  _higherRequest(f) {
+    for (let i = 0; i < this.requests.length; i++) {
+      if (this.requests[i] > f) return this.requests[i];
+    }
+    return null;
+  }
+
+  _lowerRequest(f) {
+    for (let i = this.requests.length - 1; i >= 0; i--) {
+      if (this.requests[i] < f) return this.requests[i];
+    }
+    return null;
+  }
+
+  _formatRequests() {
+    return '[' + this.requests.join(', ') + ']';
+  }
+
+  request(f) {
+    if (f < 0 || f >= this.FLOORS) return;
+    if (this.state === 'DOOR_OPEN' && f === this.floor) {
+      this.doorTimer = this.DOOR_TICKS;
+      this._recordSelfLoop('REQUEST(' + f + ')', 'REQUEST(' + f + ') at current floor -> door timer reset');
+      return;
+    }
+    if (this.state === 'IDLE' && f === this.floor) {
+      this._openDoor('REQUEST(' + f + ')', 'REQUEST(' + f + ')');
+      return;
+    }
+    if (this._addRequest(f)) {
+      this._addLog('REQUEST(' + f + ') queued ' + this._formatRequests());
+    }
+  }
+
+  tick() {
+    switch (this.state) {
+      case 'IDLE':
+        if (this.requests.length > 0) {
+          const next = this._decideDirection();
+          this._transition(next, 'TICK', 'TICK: pending requests ' + this._formatRequests());
+        }
+        break;
+      case 'MOVING_UP':
+        this.floor++;
+        this._arriveOrContinue();
+        break;
+      case 'MOVING_DOWN':
+        this.floor--;
+        this._arriveOrContinue();
+        break;
+      case 'DOOR_OPEN':
+        this.doorTimer--;
+        if (this.doorTimer <= 0) {
+          if (this.requests.length === 0) {
+            this._transition('IDLE', 'TICK', 'TICK: no requests, door closes');
+          } else {
+            this._transition(this._decideDirection(), 'TICK', 'TICK: door closes, serve ' + this._formatRequests());
+          }
+        } else {
+          this._recordSelfLoop('TICK', 'TICK: timer > 0');
+        }
+        break;
+    }
+  }
+
+  _arriveOrContinue() {
+    if (this._removeRequest(this.floor)) {
+      this._openDoor('TICK', 'arrived at floor ' + this.floor);
+    } else if (this.floor === 0 || this.floor === this.FLOORS - 1 || !this._hasInDirection(this.state === 'MOVING_UP')) {
+      const next = this.requests.length === 0 ? 'IDLE' : this._decideDirection();
+      this._transition(next, 'TICK', 'TICK: re-evaluating at floor ' + this.floor);
+    } else {
+      this._recordSelfLoop('TICK', 'TICK: passing floor ' + this.floor);
+    }
+  }
+
+  _openDoor(input, why) {
+    this.doorTimer = this.DOOR_TICKS;
+    this._transition('DOOR_OPEN', input, why);
+  }
+
+  _decideDirection() {
+    const up = this._hasInDirection(true);
+    const down = this._hasInDirection(false);
+    if (this._hasRequest(this.floor)) {
+      this._removeRequest(this.floor);
+      this.doorTimer = this.DOOR_TICKS;
+      return 'DOOR_OPEN';
+    }
+    if (this.lastDirUp) {
+      if (up) return 'MOVING_UP';
+      if (down) return 'MOVING_DOWN';
+    } else {
+      if (down) return 'MOVING_DOWN';
+      if (up) return 'MOVING_UP';
+    }
+    return 'IDLE';
+  }
+
+  _hasInDirection(up) {
+    return up ? this._higherRequest(this.floor) !== null : this._lowerRequest(this.floor) !== null;
+  }
+
+  _recordSelfLoop(input, reason) {
+    this._transition(this.state, input, reason);
+  }
+
+  _transition(next, input, reason) {
+    if (next === 'MOVING_UP') this.lastDirUp = true;
+    if (next === 'MOVING_DOWN') this.lastDirUp = false;
+    const prev = this.state;
+    this._addLog(prev + ' --> ' + next + '   (' + reason + ')');
+    this.state = next;
+    this.seq++;
+    this.lastTransition = {
+      seq: this.seq,
+      from: prev,
+      to: next,
+      input: input,
+      floor: this.floor
+    };
+    this.trace.push(this.lastTransition);
+    while (this.trace.length > 30) this.trace.shift();
+  }
+
+  _addLog(s) {
+    this.log.unshift('#' + (++this.step) + ' [floor ' + this.floor + '] ' + s);
+    while (this.log.length > 25) this.log.pop();
+  }
+
+  reset() {
+    this.state = 'IDLE';
+    this.floor = 0;
+    this.doorTimer = 0;
+    this.lastDirUp = true;
+    this.requests = [];
+    this.log = [];
+    this.trace = [];
+    this.lastTransition = null;
+    this.step = 0;
+    this.seq = 0;
+    this._addLog('RESET');
+  }
+
+  _computeTarget() {
+    if (this.requests.length === 0) return -1;
+    if (this.state === 'MOVING_UP') {
+      const up = this._higherRequest(this.floor);
+      if (up !== null) return up;
+      const dn = this._lowerRequest(this.floor);
+      return dn !== null ? dn : -1;
+    }
+    if (this.state === 'MOVING_DOWN') {
+      const dn = this._lowerRequest(this.floor);
+      if (dn !== null) return dn;
+      const up = this._higherRequest(this.floor);
+      return up !== null ? up : -1;
+    }
+    if (this._hasRequest(this.floor)) return this.floor;
+    if (this.lastDirUp) {
+      const up = this._higherRequest(this.floor);
+      return up !== null ? up : this._lowerRequest(this.floor);
+    }
+    const dn = this._lowerRequest(this.floor);
+    return dn !== null ? dn : this._higherRequest(this.floor);
+  }
+
+  toState() {
+    return {
+      floor: this.floor,
+      floors: this.FLOORS,
+      state: this.state,
+      target: this._computeTarget(),
+      seq: this.seq,
+      last: this.lastTransition ? { ...this.lastTransition } : null,
+      requests: this.requests.slice(),
+      trace: this.trace.map((t) => ({ ...t })),
+      log: this.log.slice()
+    };
+  }
+}
+
+// ------------------------------------------------------------------
+// Controls & Data Layer (Java backend or In-browser simulation)
+// ------------------------------------------------------------------
+let backendMode = 'probing'; // 'probing' | 'java' | 'local'
+let localFsm = null;
+let pollTimer = null;
+let simTickTimer = null;
+let backendProbePromise = null;
+
+function setBackendBadge(mode) {
+  const badge = document.getElementById('backendBadge');
+  if (!badge) return;
+  badge.classList.remove('mode-java', 'mode-local');
+  if (mode === 'java') {
+    badge.textContent = 'Backend: Java';
+    badge.classList.add('mode-java');
+  } else if (mode === 'local') {
+    badge.textContent = 'Backend: In-browser simulation';
+    badge.classList.add('mode-local');
+  } else {
+    badge.textContent = 'Backend: Checking...';
+  }
+}
+
+async function fetchStateJson(url, options = {}, timeoutMs = 1500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    if (!text) throw new Error('Empty response');
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || typeof data.state !== 'string' || typeof data.floor !== 'number') {
+      throw new Error('Invalid state JSON');
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function buildButtons(n) {
   floors = n;
   const panel = document.getElementById('panel');
@@ -1322,10 +1626,7 @@ function buildButtons(n) {
     b.type = 'button';
     b.className = 'ctl-btn';
     b.textContent = 'Floor ' + f;
-    b.onclick = () => fetch('/api/request?floor=' + f, { method: 'POST' })
-      .then((r) => r.json())
-      .then(render)
-      .catch(() => {});
+    b.onclick = () => requestFloor(f);
     panel.appendChild(b);
   }
   const rst = document.createElement('button');
@@ -1392,32 +1693,88 @@ function render(s) {
   syncDiagramFromState(s);
 }
 
-function refresh() {
-  return fetch('/api/state')
-    .then((r) => r.json())
+async function requestFloor(f) {
+  if (backendMode === 'probing' && backendProbePromise) {
+    await backendProbePromise;
+  }
+  if (backendMode === 'local') {
+    localFsm.request(f);
+    render(localFsm.toState());
+    return;
+  }
+  fetchStateJson('api/request?floor=' + f, { method: 'POST' }, 2000)
     .then(render)
     .catch(() => {});
 }
 
-function resetSim() {
-  fetch('/api/reset', { method: 'POST' })
-    .then((r) => r.json())
+async function resetSim() {
+  if (backendMode === 'probing' && backendProbePromise) {
+    await backendProbePromise;
+  }
+  if (backendMode === 'local') {
+    localFsm.reset();
+    render(localFsm.toState());
+    return;
+  }
+  fetchStateJson('api/reset', { method: 'POST' }, 2000)
     .then(render)
     .catch(() => {});
+}
+
+function refresh() {
+  if (backendMode !== 'java') return Promise.resolve();
+  return fetchStateJson('api/state', {}, 1500)
+    .then(render)
+    .catch(() => {});
+}
+
+function startLocalSimulation() {
+  backendMode = 'local';
+  setBackendBadge('local');
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  if (!localFsm) localFsm = new LocalElevatorFSM();
+  lastHandledSeq = null;
+  render(localFsm.toState());
+  if (!simTickTimer) {
+    simTickTimer = setInterval(() => {
+      localFsm.tick();
+      render(localFsm.toState());
+    }, 1000);
+  }
+}
+
+function startDataLayer() {
+  backendProbePromise = fetchStateJson('api/state', {}, 1500)
+    .then((initialState) => {
+      backendMode = 'java';
+      setBackendBadge('java');
+      lastHandledSeq = null;
+      render(initialState);
+      if (!pollTimer) {
+        pollTimer = setInterval(refresh, 400);
+      }
+    })
+    .catch(() => {
+      startLocalSimulation();
+    });
+  return backendProbePromise;
 }
 
 window.__elevator3D = {
   getCabinY: () => currentCabinY,
   getTargetY: () => targetCabinY,
   getDoorOpen: () => currentDoorOpen,
-  getState: () => simState
+  getState: () => simState,
+  getBackendMode: () => backendMode
 };
 
 initThree();
 requestAnimationFrame(animate);
-renderPathChips();
-refresh();
-setInterval(refresh, 400);
+render(simState);
+startDataLayer();
 </script>
 </body>
 </html>
